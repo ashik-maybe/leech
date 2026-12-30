@@ -23,13 +23,14 @@
 #   --wgpu-lib PATH      Explicit path to libwgpu_native.so (overrides --wgpu-prefix/lib)
 #   --wgpu-notices DIR   Optional directory containing wgpu-native LICENSE.MIT / LICENSE.APACHE
 #   --appimagetool PATH  appimagetool binary (default: appimagetool on PATH)
+#   --runtime-file PATH  type2 runtime file passed to appimagetool via --runtime-file (default: appimagetool's embedded runtime)
 #   --out-dir DIR        Output directory (default: <repo>/dist)
 #   --offline            Pass --offline when invoking build-linux.sh
 #   -h, --help           Show this help text
 set -euo pipefail
 
 usage() {
-    sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,6 +44,7 @@ wgpu_prefix="${WGPU_PREFIX:-}"
 wgpu_lib=""
 wgpu_notices=""
 appimagetool=""
+runtime_file=""
 out_dir="$repo_root/dist"
 offline=0
 
@@ -93,6 +95,11 @@ while [ "$#" -gt 0 ]; do
             appimagetool="$2"
             shift 2
             ;;
+        --runtime-file)
+            [ "$#" -ge 2 ] || { echo "error: --runtime-file requires a path" >&2; exit 2; }
+            runtime_file="$2"
+            shift 2
+            ;;
         --out-dir)
             [ "$#" -ge 2 ] || { echo "error: --out-dir requires a path" >&2; exit 2; }
             out_dir="$2"
@@ -127,6 +134,7 @@ if [ -n "$wgpu_prefix" ]; then wgpu_prefix="$(abs_path "$wgpu_prefix")"; fi
 if [ -n "$wgpu_lib" ]; then wgpu_lib="$(abs_path "$wgpu_lib")"; fi
 if [ -n "$wgpu_notices" ]; then wgpu_notices="$(abs_path "$wgpu_notices")"; fi
 if [ -n "$appimagetool" ]; then appimagetool="$(abs_path "$appimagetool")"; fi
+if [ -n "$runtime_file" ]; then runtime_file="$(abs_path "$runtime_file")"; fi
 out_dir="$(abs_path "$out_dir")"
 case "$blood_bin" in
     */*) blood_bin="$(abs_path "$blood_bin")" ;;
@@ -177,6 +185,11 @@ if [ -z "$appimagetool" ]; then
 fi
 if [ ! -x "$appimagetool" ]; then
     echo "error: appimagetool is not executable: $appimagetool" >&2
+    exit 1
+fi
+
+if [ -n "$runtime_file" ] && [ ! -f "$runtime_file" ]; then
+    echo "error: runtime file not found: $runtime_file" >&2
     exit 1
 fi
 
@@ -340,7 +353,13 @@ if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
     appimagetool_env+=("SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH")
 fi
 
-env "${appimagetool_env[@]}" "$appimagetool" "$appdir" "$appimage_path"
+appimagetool_args=()
+if [ -n "$runtime_file" ]; then
+    appimagetool_args+=(--runtime-file "$runtime_file")
+fi
+appimagetool_args+=("$appdir" "$appimage_path")
+
+env "${appimagetool_env[@]}" "$appimagetool" "${appimagetool_args[@]}"
 chmod 0755 "$appimage_path"
 
 (
